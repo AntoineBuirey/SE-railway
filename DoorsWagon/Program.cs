@@ -24,8 +24,8 @@ namespace IngameScript
     {
         private const string CHANNEL = "SER_DOORS_COMMAND";
         private const string MESSAGE_CALLBACK = "doors-command";
-        private const string LEFT_DOOR_TAG = "[DOOR_LEFT]";
-        private const string RIGHT_DOOR_TAG = "[DOOR_RIGHT]";
+        private const string LEFT_DOOR_TAG = "(door left)";
+        private const string RIGHT_DOOR_TAG = "(door right)";
         private const string COUPLER_TAG = "(train coupler)";
         private const string TRAIN_LIGHT_TAG = "(train light)";
         private const string SIDE_1_TAG = "(side 1)";
@@ -33,7 +33,7 @@ namespace IngameScript
         private const double MIN_ALIGNMENT = 0.5;
         private const double MAX_CONNECTOR_DISTANCE = 1.0;
         private const int MAX_REMEMBERED_COMMANDS = 64;
-        private const float FRONT_LIGHT_RADIUS = 50f;
+        private const float FRONT_LIGHT_RADIUS = 100f;
         private const float REAR_LIGHT_RADIUS = 1f;
 
         private readonly IMyBroadcastListener CommandListener;

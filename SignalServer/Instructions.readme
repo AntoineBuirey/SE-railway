@@ -1,5 +1,8 @@
-﻿R e a d m e
------------
+﻿Configuration :
 
-In this file you can include any instructions or other comments you want to have injected onto the 
-top of your final script. You can safely delete this file if you do not want any such comments.
+defaultBlockSpeed : integer : the default speed of a block, in m/s. This is used when a block is created without specified speed.
+lcdSignalsList : string : the name of the LCD panel used to display the list of signals.
+lcdBlocksList : string : the name of the LCD panel used to display the list of blocks
+lcdTrainsList : string : the name of the LCD panel used to display the list of trains
+
+${blockId} : string : the speed of a specific block, in m/s. Must be the same as the ID used in signals

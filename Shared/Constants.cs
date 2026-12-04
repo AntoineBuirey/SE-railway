@@ -22,12 +22,20 @@ namespace IngameScript
 {
     public static class TAGS
     {
-        
-        public const string ICS_SIGNAL2SIGNAL_TAG = "SER_SIGNAL_TO_SIGNAL";
-        public const string ICS_SIGNAL2TRAIN_TAG = "SER_SIGNAL_TO_TRAIN";
-        public const string ICS_SERVER2SIGNAL_TAG = "SER_SERVER_TO_SIGNAL";
-        public const string ICS_SIGNAL2SERVER_TAG = "SER_SIGNAL_TO_SERVER";
-        public const string ICS_SIGNAL_BROADCAST_BLOCKS_TAG = "SER_SIGNAL_BROADCAST_BLOCKS";
+        public const string ICS_SERVER2SIGNAL_TAG           // format : "SignalStatus,Speed"  
+         = "SER_SERVER_TO_SIGNAL";                          // triggered when the server wants to update the signal status and speed
+        public const string ICS_SIGNAL2SERVER_TAG           // format : "TrainName,TrainDirection"
+         = "SER_SIGNAL_TO_SERVER";                          // triggered when a train is detected by the signal
+        public const string ICS_SERVER2TRAIN_INFO_TAG       // format : "NextSignalStatus,NextSignalSpeed"
+         = "SER_SERVER_TO_TRAIN";                           // triggered when the train pass a signal (to give info about the next signal), and when the next signal status or speed changes
+                                                            // a train MUST NOT use these data to determine its speed, it is only for information purposes, the train must always use the speed given by the server
+        public const string ICS_SERVER2TRAIN_ORDER_TAG      // format : "key,value" key can be "speed" or "stop", value is the new speed or "true"/"false" for stop
+         = "SER_SERVER_TO_TRAIN_ORDER";                     // triggered when the server wants to give an order to a train
+                                                            // a train MUST obey these orders, to prevent accidents
+        public const string ICS_SIGNAL_BROADCAST_BLOCKS_TAG // format : "Address,PreviousBlockId,NextBlockId"
+         = "SER_SIGNAL_BROADCAST_BLOCKS";                   // triggered when a signal is created or updated, to inform the server about the blocks it is connected to
+        public const string ICS_SIGNAL_BROADCAST_TRAINS_TAG // format : "Address,Id,Name"
+         = "SER_SIGNAL_BROADCAST_TRAINS";                   // triggered when a train is created or updated, to inform the server about itself
 
     }
     public static class Constants
@@ -41,10 +49,10 @@ namespace IngameScript
 
     public enum Status
     {
+        ERROR,      // flashing red
         CLOSED,     // full red
         OPENED,     // full green
         WARNING,    // full yellow
-        ERROR,      // flashing red
     }
 
     public static class Colors
@@ -52,61 +60,18 @@ namespace IngameScript
         public static readonly Color RED = new Color(255, 0, 0);
         public static readonly Color GREEN = new Color(0, 255, 0);
         public static readonly Color YELLOW = new Color(255, 255, 0);
-        public static readonly Color WHITE = new Color(255, 255, 255);
     }
 
-    [Flags]
-    public enum ErrorCode : short
+    public enum Order
     {
-        NONE = 0,
-        SIGNAL_NOT_RESPONDING = 1,
-        MALFORMED_CUSTOM_DATA = 2,
-        MALFORMED_MESSAGE = 4,
-        INVALID_SPEED = 8,
-        INVALID_STATUS = 16,
-        TOO_MUCH_ENTITIES_DETECTED = 32,
-        TRAIN_TOO_FAST = 64,
-        UNKNOWN_TAG = 128,
+        STOP,
+        SPEED,
     }
 
-    public enum TrainStatus : short
+    public enum TrainDirection
     {
+        NONE,
         FORWARD,
-        BACKWARD,
-        STOPPED,
-        ERROR
-    }
-
-    public static class SpecialBlocksId
-    {
-        public const int TERMINUS = -1;
-        public const int UNDEFINED = -2;
-    }
-
-    public enum BlockSignalRelation
-    {
-        NONE,
-        PREVIOUS,
-        NEXT
-    }
-
-    public enum SignalSignalRelation
-    {
-        NONE,
-        PREVIOUS,
-        NEXT,
-        PREVIOUS_PARALLEL,
-        NEXT_PARALLEL
-    }
-
-    public static class CDataKeys
-    {
-        // editable fields by the user
-        public const string NextBlockId = "NextBlockId";
-        public const string PreviousBlockId = "PreviousBlockId";
-        
-
-        // internal fields, should not be edited by the user (they start by a @)
-
+        BACKWARD
     }
 }

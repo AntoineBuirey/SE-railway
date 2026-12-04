@@ -38,6 +38,11 @@ namespace IngameScript
         {
             
             Me = me;
+            Update();
+        }
+
+        public void Update()
+        {
             string[] lines = (Me.CustomData ?? string.Empty).Replace("\r", string.Empty).Split('\n');
             configuration.Clear();
             for (int i = 0; i < lines.Length; i++)
@@ -55,71 +60,17 @@ namespace IngameScript
             }
         }
 
-        /**
-        * replace the value of "key" by "value" in "customData" and return "customData" with the new value.
-        */
-        private string EditDataValue(string customData, string key, string value)
-        {
-            string[] lines = customData.Split('\n');
-            var result = new StringBuilder();
-            bool found = false;
-
-            for (int i = 0; i < lines.Length; i++)
-            {
-                // keep the line format as it is
-                string line = lines[i];
-                bool hasCarriageReturn = line.EndsWith("\r", StringComparison.Ordinal);
-                string content = hasCarriageReturn ? line.Substring(0, line.Length - 1) : line;
-                int separator = content.IndexOf('=');
-                if (separator > 0 && content.Substring(0, separator).Trim().Equals(key, StringComparison.OrdinalIgnoreCase))
-                {
-                    result.Append(content.Substring(0, separator + 1)).Append(value);
-                    if (hasCarriageReturn)
-                        result.Append('\r');
-                    found = true;
-                }
-                else
-                {
-                    result.Append(line);
-                }
-
-                if (i < lines.Length - 1)
-                    result.Append('\n');
-            }
-
-            if (!found)
-            {
-                if (result.Length > 0 && result[result.Length - 1] != '\n')
-                    result.Append("\n");
-                result.Append(key).Append('=').Append(value);
-            }
-
-            return result.ToString();
-        }
-
-        public void Save()
-        {
-            string customData = Me.CustomData ?? string.Empty;
-            foreach (var kv in configuration)
-            {
-                customData = EditDataValue(customData, kv.Key, kv.Value);
-            }
-            Me.CustomData = customData;
-        }
-
-        public string Get(string key, string defaultValue = "", bool setIfNotFound = false)
+        public string Get(string key, string defaultValue = "")
         {
             string value;
             if (configuration.TryGetValue(key, out value))
             {
                 return value;
             }
-            if (setIfNotFound)
-                configuration[key] = defaultValue;
             return defaultValue;
         }
 
-        public int Get(string key, int defaultValue = 0, bool setIfNotFound = false)
+        public int Get(string key, int defaultValue = 0)
         {
             string value;
             if (configuration.TryGetValue(key, out value))
@@ -128,12 +79,10 @@ namespace IngameScript
                 if (int.TryParse(value, out result))
                     return result;
             }
-            if (setIfNotFound)
-                configuration[key] = defaultValue.ToString();
             return defaultValue;
         }
 
-        public bool Get(string key, bool defaultValue = false, bool setIfNotFound = false)
+        public bool Get(string key, bool defaultValue = false)
         {
             string value;
             if (configuration.TryGetValue(key, out value))
@@ -142,12 +91,10 @@ namespace IngameScript
                 if (bool.TryParse(value, out result))
                     return result;
             }
-            if (setIfNotFound)
-                configuration[key] = defaultValue.ToString();
             return defaultValue;
         }
 
-        public long Get(string key, long defaultValue = 0, bool setIfNotFound = false)
+        public long Get(string key, long defaultValue = 0)
         {
             string value;
             if (configuration.TryGetValue(key, out value))
@@ -156,14 +103,50 @@ namespace IngameScript
                 if (long.TryParse(value, out result))
                     return result;
             }
-            if (setIfNotFound)
-                configuration[key] = defaultValue.ToString();
             return defaultValue;
         }
 
-        public void Set<T>(string key, T value)
+        public string[] GetKeys()
         {
-            configuration[key] = value.ToString();
+            return configuration.Keys.ToArray();
+        }
+
+        public bool TryGetValue(string key, out string value)
+        {
+            return configuration.TryGetValue(key, out value);
+        }
+
+        public bool TryGetValue(string key, out int value)
+        {
+            string strValue;
+            if (configuration.TryGetValue(key, out strValue))
+            {
+                return int.TryParse(strValue, out value);
+            }
+            value = 0;
+            return false;
+        }
+
+        public bool TryGetValue(string key, out long value)
+        {
+            string strValue;
+            if (configuration.TryGetValue(key, out strValue))
+            {
+                return long.TryParse(strValue, out value);
+            }
+            value = 0;
+            return false;
+        }
+
+        public bool TryGetValue(string key, out bool value)
+        {
+            string strValue;
+            if (configuration.TryGetValue(key, out strValue))
+            {
+                return bool.TryParse(strValue, out value);
+            }
+            value = false;
+            return false;
         }
     }
 }

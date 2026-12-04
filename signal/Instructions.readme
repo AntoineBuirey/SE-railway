@@ -1,5 +1,8 @@
-﻿R e a d m e
------------
+﻿Configuration :
 
-In this file you can include any instructions or other comments you want to have injected onto the 
-top of your final script. You can safely delete this file if you do not want any such comments.
+previousBlockId : string : The ID of the previous block in the railway system.
+nextBlockId : string : The ID of the next block in the railway system.
+sensor1Name : string : The name of the first sensor used to detect trains entering or leaving the block.
+sensor2Name : string : The name of the second sensor used to detect trains entering or leaving the block.
+lightName : string : The name of the light used to indicate the status of the signal
+speedLcdName : string : The name of the LCD panel used to display the speed of the signal.

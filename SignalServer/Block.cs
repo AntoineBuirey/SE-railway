@@ -26,51 +26,75 @@ namespace IngameScript
     {
         public string Id { get; }
         public int Speed { get; private set; }
-        private int NbTrains;
+        private readonly Dictionary<long, Train> Trains = new Dictionary<long, Train>();
         private readonly List<Signal> Entrances = new List<Signal>();
         private readonly List<Signal> Exits = new List<Signal>();
-        private uint ActiveExitId;
+        private long ActiveExitId;
 
         public Block(string id, int speed)
         {
             Id = id;
             Speed = speed;
-            NbTrains = 0;
             ActiveExitId = 0;
         }
 
         /**
-        * create a Block object from a string in the format "nbTrains,speed"
+        * create a Block object from a string in the format "Id,speed,*TrainsIds"
         */
-        public static Block FromString(string id, string str)
+        public static Block FromString(string str, Dictionary<long, Train> allTrains)
         {
             string[] parts = str.Split(',');
-            if (parts.Length != 3)
-                throw new ArgumentException($"Invalid block string: {str}");
+            if (parts.Length < 2)
+                throw new ArgumentException($"Invalid block message: {str}");
 
-            int nbTrains = int.Parse(parts[0]);
-            int speed = int.Parse(parts[1]);
+            string id = parts[0];
+            int speed;
+            if (!int.TryParse(parts[1], out speed))
+                throw new ArgumentException($"Invalid block speed: {parts[1]}");
+            
+            Block block = new Block(id, speed);
 
-            return new Block(id, speed) { NbTrains = nbTrains };
+            for (int i = 2; i < parts.Length; i++)
+            {
+                long trainId;
+                if (!long.TryParse(parts[i], out trainId))
+                    throw new ArgumentException($"Invalid train id: {parts[i]}");
+                
+                if (allTrains.ContainsKey(trainId))
+                {
+                    block.AddTrain(allTrains[trainId]);
+                }
+            }
+            return block;
         }
 
         /**
-        * convert a Block object to a string in the format "nbTrains,speed"
+        * convert a Block object to a string in the format "Id,speed,*TrainsIds"
         */
         public override string ToString()
         {
-            return $"{NbTrains},{Speed}";
+            StringBuilder sb = new StringBuilder();
+            sb.Append(Id);
+            sb.Append(',');
+            sb.Append(Speed);
+            foreach (var train in Trains.Values)
+            {
+                sb.Append(',');
+                sb.Append(train.Id);
+            }
+            return sb.ToString();
         }
 
-        public void IncrementTrains()
+        public void AddTrain(Train train)
         {
-            NbTrains++;
+            Trains[train.Id] = train;
+            CalculateAndSendSignalStatuses();
         }
 
-        public void DecrementTrains()
+        public void RemoveTrain(Train train)
         {
-            if (NbTrains > 0)
-                NbTrains--;
+            Trains.Remove(train.Id);
+            CalculateAndSendSignalStatuses();
         }
 
         public void AddEntrance(Signal signal)
@@ -93,7 +117,7 @@ namespace IngameScript
             return null;
         }
 
-        public void SetActiveExit(uint exitId)
+        public void SetActiveExit(long exitId)
         {
             ActiveExitId = exitId;
         }
@@ -113,6 +137,21 @@ namespace IngameScript
             return null;
         }
 
+        public List<Signal> GetEntrances()
+        {
+            return Entrances;
+        }
+
+        public List<Signal> GetExits()
+        {
+            return Exits;
+        }
+
+        public void Update()
+        {
+            CalculateAndSendSignalStatuses();
+        }
+
         /**
         * calculate the status of the signals based on the number of trains in the block and the next block
         */
@@ -121,14 +160,14 @@ namespace IngameScript
             foreach (var entrance in Entrances)
             {
                 Status status;
-                if (NbTrains > 0)
+                if (Trains.Count > 0)
                 {
                     status = Status.CLOSED;
                 }
                 else
                 {
                     var nextBlock = GetNextBlock();
-                    if (nextBlock != null && nextBlock.NbTrains > 0)
+                    if (nextBlock != null && nextBlock.Trains.Count > 0)
                     {
                         status = Status.WARNING;
                     }
@@ -139,11 +178,6 @@ namespace IngameScript
                 }
                 entrance.SetStatus(status);
             }
-        }
-
-        public void Update()
-        {
-            CalculateAndSendSignalStatuses();
         }
     }
 }
