@@ -1,8 +1,8 @@
 <Solution>
-    <Project path="DoorsWagon/DoorsWagon.csproj" />
-    <Project path="LocoMaster/LocoMaster.csproj" />
-    <Project path="signal/Signal.csproj" />
-    <Project path="SignalServer/SignalServer.csproj" />
-    <Project path="WagonMaster/WagonMaster.csproj" />
-    <Project path="Shared/Shared.shproj" />
+    <Project Path="DoorsWagon/DoorsWagon.csproj" />
+    <Project Path="LocoMaster/LocoMaster.csproj" />
+    <Project Path="signal/Signal.csproj" />
+    <Project Path="SignalServer/SignalServer.csproj" />
+    <Project Path="WagonMaster/WagonMaster.csproj" />
+    <Project Path="Shared/Shared.shproj" />
 </Solution>
