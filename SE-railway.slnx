@@ -1,4 +1,12 @@
 <Solution>
+    <Folder Name="/Train/">
+        <Project Path="Train/LocoMasterV2/LocoMasterV2.csproj">
+            <Platform Project="x64" />
+        </Project>
+        <Project Path="Train/WagonMasterV2/WagonMasterV2.csproj">
+            <Platform Project="x64" />
+        </Project>
+    </Folder>
     <Project Path="DoorsWagon/DoorsWagon.csproj" />
     <Project Path="LocoMaster/LocoMaster.csproj" />
     <Project Path="signal/Signal.csproj" />
