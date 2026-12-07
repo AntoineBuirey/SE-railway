@@ -34,6 +34,10 @@ type | block name tag | usage | quantity
 IMyShipConnector | `(train connector) (top)` | The connector used to refuel the locomotive. | 1
 IMyMotorSuspension | `(train wheel) (loco)` | The wheels of the locomotive. | > 0
 IMyBatteryBlock | no tag | The batteries of the locomotive. | > 0
+IMyShipController | `(train control) (front) (auto)` | Optional automatic control for the locomotive's front. | 0 or 1
+IMyShipController | `(train control) (front) (manual)` | Optional manual control for the locomotive's front. | 0 or 1
+IMyShipController | `(train control) (rear) (auto)` | Optional automatic control for the locomotive's rear. | 0 or 1
+IMyShipController | `(train control) (rear) (manual)` | Optional manual control for the locomotive's rear. | 0 or 1
 
 ## What it does
 
@@ -83,11 +87,15 @@ Toggle door commands are resolved to `open` or `close` from the state of the iss
         `toggle top` | Toggle the connector.
         
 - Handle the direction of the train, set by running the pb with an argument:
-    - `set direction front` | Set the front side of the train as the active direction.
-    - `set direction rear` | Set the rear side of the train as the active direction.
+    - `set direction front auto` | Set the front side as active and select automatic control.
+    - `set direction front manual` | Set the front side as active and select manual control.
+    - `set direction rear auto` | Set the rear side as active and select automatic control.
+    - `set direction rear manual` | Set the rear side as active and select manual control.
+    - `unset direction` | Unset the active direction and disable all locomotive control blocks.
     - The active direction is used to set the lights.
+    - If a matching control block is configured, the active locomotive enables it as the main cockpit and enables thruster and wheel control. All other control blocks on that locomotive are disabled.
     - Only one side can be set as the active direction at a time. If the active direction is not set, the lights are set to red and short range on both sides.
-    - If they are multiple locomotives on the train, the last one to set the active direction will be the one that controls the train, and so set the lights on the whole train. The other locomotives may override the active direction by setting it, which replace the previous one. The active direction and the active locomotive are stored in each locomotive's programmable block storage, so that they are preserved when the train is unloaded and reloaded. This also allow to handle the case where the active locomotive is removed from the train, in which case the active direction and active locomotive are reset, and the lights are set to red and short range on both sides.
+    - If there are multiple locomotives on the train, the last one to set the active direction will control the train and set the lights on the whole train. The other locomotives may override the active direction, replacing the previous one. The active direction, control mode, and active locomotive are stored in each locomotive's programmable block storage so that they are preserved when the train is unloaded and reloaded. If the active locomotive is removed from the train, the active direction, mode, and locomotive are reset, and the lights are set to red and short range on both sides.
 
 
 ## Coding and display conventions

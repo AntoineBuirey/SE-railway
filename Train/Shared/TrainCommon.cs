@@ -10,6 +10,13 @@ namespace IngameScript
 {
     public partial class Program : MyGridProgram
     {
+        private enum TrainControlMode
+        {
+            None = 0,
+            Auto = 1,
+            Manual = 2
+        }
+
         private const string IGCChannel = "TrainMasterV2";
         private const double CouplerMatchDistance = 2.0;
         private const double ShortLightRange = 1.0;
@@ -30,6 +37,9 @@ namespace IngameScript
         private IMyTerminalBlock _frontCoupler;
         private IMyTerminalBlock _rearCoupler;
         private IMyBroadcastListener _broadcastListener;
+        private Action _loadProgramState = null;
+        private Action _saveProgramState = null;
+        private Action<StringBuilder> _appendProgramDisplay = null;
         private bool _isLocomotive;
         private bool _fatal;
         private bool _topologyError;
@@ -38,6 +48,7 @@ namespace IngameScript
         private bool _hasControllerHeartbeat;
         private long _activeControllerId;
         private int _activeDirection;
+        private TrainControlMode _activeControlMode;
         private long _directionRevision;
         private double _elapsedSeconds;
         private double _lastControllerHeartbeat;
@@ -106,55 +117,10 @@ namespace IngameScript
             }
 
             _broadcastListener = IGC.RegisterBroadcastListener(IGCChannel);
-            LoadDirectionState();
+            if (_loadProgramState != null)
+                _loadProgramState();
             Runtime.UpdateFrequency = UpdateFrequency.Update100;
             EndCommonRun();
-        }
-
-        /// <summary>
-        /// Restores the saved active controller and direction for a locomotive.
-        /// </summary>
-        private void LoadDirectionState()
-        {
-            if (!_isLocomotive || string.IsNullOrWhiteSpace(Storage))
-                return;
-
-            string[] values = Storage.Split('|');
-            long controllerId;
-            int direction;
-            long revision;
-            if (values.Length != 4 ||
-                values[0] != "TrainStateV2" ||
-                !long.TryParse(values[1], out controllerId) ||
-                !int.TryParse(values[2], out direction) ||
-                !long.TryParse(values[3], out revision) ||
-                (direction != 0 && direction != 1 && direction != -1) ||
-                (direction == 0 && controllerId != 0) ||
-                (direction != 0 && controllerId <= 0))
-            {
-                Report("WARNING: Invalid saved direction state; it will be reset.");
-                Storage = string.Empty;
-                return;
-            }
-
-            RestoreDirectionState(controllerId, direction, revision);
-        }
-
-        /// <summary>
-        /// Persists the active controller and direction in locomotive programmable block storage.
-        /// </summary>
-        private void SaveDirectionState()
-        {
-            if (!_isLocomotive)
-                return;
-
-            Storage = string.Join("|", new[]
-            {
-                "TrainStateV2",
-                _activeControllerId.ToString(),
-                _activeDirection.ToString(),
-                _directionRevision.ToString()
-            });
         }
 
         /// <summary>
@@ -243,8 +209,21 @@ namespace IngameScript
         private void EndCommonRun()
         {
             string output = _reportBuffer.ToString();
-            Echo(output);
-            Me.GetSurface(0).WriteText(output);
+            if (output.Length > 0)
+                Echo(output);
+
+            StringBuilder display = new StringBuilder();
+            if (_appendProgramDisplay != null)
+                _appendProgramDisplay(display);
+            if (output.Length > 0)
+            {
+                if (display.Length > 0)
+                    display.AppendLine();
+                display.Append(output);
+            }
+            if (display.Length > 0)
+                Me.GetSurface(0).WriteText(display.ToString());
+
             _reportBuffer.Clear();
         }
 
@@ -331,30 +310,53 @@ namespace IngameScript
             string[] values = payload.Split('|');
             long controllerId;
             int direction;
+            int controlMode;
             long revision;
-            if (values.Length != 4 ||
+            if (values.Length != 5 ||
                 !long.TryParse(values[1], out controllerId) ||
                 !int.TryParse(values[2], out direction) ||
-                !long.TryParse(values[3], out revision))
+                !int.TryParse(values[3], out controlMode) ||
+                !long.TryParse(values[4], out revision) ||
+                controlMode < (int)TrainControlMode.None ||
+                controlMode > (int)TrainControlMode.Manual)
                 return;
 
-            ApplyDirectionState(controllerId, direction, revision, sourceId);
+            ApplyDirectionState(
+                controllerId,
+                direction,
+                (TrainControlMode)controlMode,
+                revision,
+                sourceId);
         }
 
         /// <summary>
         /// Applies a newer direction state and refreshes the controller heartbeat when valid.
         /// </summary>
         /// <param name="controllerId">The locomotive programmable block controlling the train.</param>
-        /// <param name="direction">The active local direction: 1 for front or -1 for rear.</param>
+        /// <param name="direction">The active local direction: 1 for front, -1 for rear, or 0 for unset.</param>
+        /// <param name="controlMode">The selected manual or automatic control mode.</param>
         /// <param name="revision">The ordering value assigned when the direction was selected.</param>
         /// <param name="sourceId">The sender entity ID, which must match the controller ID.</param>
-        private void ApplyDirectionState(long controllerId, int direction, long revision, long sourceId)
+        private void ApplyDirectionState(
+            long controllerId,
+            int direction,
+            TrainControlMode controlMode,
+            long revision,
+            long sourceId)
         {
-            if (controllerId <= 0 || sourceId != controllerId || (direction != 1 && direction != -1))
+            if (controllerId <= 0 ||
+                sourceId != controllerId ||
+                (direction != 1 && direction != -1 && direction != 0) ||
+                (direction == 0 && controlMode != TrainControlMode.None) ||
+                (direction != 0 && controlMode != TrainControlMode.None &&
+                    controlMode != TrainControlMode.Auto &&
+                    controlMode != TrainControlMode.Manual))
                 return;
 
-            bool sameState = controllerId == _activeControllerId &&
+            long activeControllerId = direction == 0 ? 0 : controllerId;
+            bool sameState = activeControllerId == _activeControllerId &&
                 direction == _activeDirection &&
+                controlMode == _activeControlMode &&
                 revision == _directionRevision;
             if (!sameState)
             {
@@ -363,15 +365,26 @@ namespace IngameScript
                 if (!newer)
                     return;
 
-                _activeControllerId = controllerId;
+                _activeControllerId = activeControllerId;
                 _activeDirection = direction;
+                _activeControlMode = controlMode;
                 _directionRevision = revision;
-                SaveDirectionState();
-                Report("Active train direction received from locomotive " + controllerId + ".");
+                if (_saveProgramState != null)
+                    _saveProgramState();
+                Report(direction == 0
+                    ? "Active train direction was unset by locomotive " + controllerId + "."
+                    : "Active train direction and control mode received from locomotive " + controllerId + ".");
             }
 
-            _lastControllerHeartbeat = _elapsedSeconds;
-            _hasControllerHeartbeat = true;
+            if (direction == 0)
+            {
+                _hasControllerHeartbeat = false;
+            }
+            else
+            {
+                _lastControllerHeartbeat = _elapsedSeconds;
+                _hasControllerHeartbeat = true;
+            }
         }
 
         /// <summary>
@@ -391,9 +404,11 @@ namespace IngameScript
 
             _activeControllerId = 0;
             _activeDirection = 0;
+            _activeControlMode = TrainControlMode.None;
             _directionRevision = 0;
             _hasControllerHeartbeat = false;
-            SaveDirectionState();
+            if (_saveProgramState != null)
+                _saveProgramState();
             Report("WARNING: Active locomotive is no longer connected; train direction was reset.");
         }
 
@@ -463,57 +478,16 @@ namespace IngameScript
         }
 
         /// <summary>
-        /// Broadcasts the current active locomotive and direction to the connected construct.
+        /// Broadcasts the current active locomotive, direction, and control mode to the connected construct.
         /// </summary>
         private void BroadcastDirectionState()
         {
             string payload = "D|" +
                 _activeControllerId.ToString() + "|" +
                 _activeDirection.ToString() + "|" +
+                ((int)_activeControlMode).ToString() + "|" +
                 _directionRevision.ToString();
             IGC.SendBroadcastMessage(IGCChannel, payload, TransmissionDistance.ConnectedConstructs);
-        }
-
-        /// <summary>
-        /// Makes this locomotive the active controller and broadcasts its selected direction.
-        /// </summary>
-        /// <param name="direction">The selected local direction: 1 for front or -1 for rear.</param>
-        private void SetActiveDirection(int direction)
-        {
-            long revision = DateTime.UtcNow.Ticks;
-            if (revision <= _directionRevision)
-                revision = _directionRevision + 1;
-
-            _activeControllerId = Me.EntityId;
-            _activeDirection = direction;
-            _directionRevision = revision;
-            _lastControllerHeartbeat = _elapsedSeconds;
-            _hasControllerHeartbeat = true;
-            _nextDirectionHeartbeat = _elapsedSeconds + 1.0;
-            SaveDirectionState();
-            BroadcastDirectionState();
-            RefreshTopology();
-        }
-
-        /// <summary>
-        /// Restores a previously persisted direction state without publishing it as a new choice.
-        /// </summary>
-        /// <param name="controllerId">The active locomotive programmable block ID.</param>
-        /// <param name="direction">The active direction, or zero when no direction is set.</param>
-        /// <param name="revision">The revision saved with the direction.</param>
-        private void RestoreDirectionState(long controllerId, int direction, long revision)
-        {
-            if (controllerId == 0 || direction == 0)
-                return;
-
-            _activeControllerId = controllerId;
-            _activeDirection = direction;
-            _directionRevision = revision;
-            if (controllerId == Me.EntityId)
-            {
-                _hasControllerHeartbeat = true;
-                _lastControllerHeartbeat = _elapsedSeconds;
-            }
         }
 
         /// <summary>
