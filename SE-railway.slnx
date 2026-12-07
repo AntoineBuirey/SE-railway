@@ -7,10 +7,7 @@
             <Platform Project="x64" />
         </Project>
     </Folder>
-    <!-- <Project Path="DoorsWagon/DoorsWagon.csproj" /> -->
-    <!-- <Project Path="LocoMaster/LocoMaster.csproj" /> -->
     <Project Path="signal/Signal.csproj" />
     <Project Path="SignalServer/SignalServer.csproj" />
-    <!-- <Project Path="WagonMaster/WagonMaster.csproj" /> -->
     <Project Path="Shared/Shared.shproj" />
 </Solution>
