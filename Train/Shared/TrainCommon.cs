@@ -55,6 +55,9 @@ namespace IngameScript
         private double _nextBeaconTime;
         private double _nextDirectionHeartbeat;
 
+        /// <summary>
+        /// Reports the current position, coupling state, and identification details of a rail node.
+        /// </summary>
         private sealed class NodeReport
         {
             public long ProgramId;
@@ -64,9 +67,19 @@ namespace IngameScript
             public Vector3D FrontPosition;
             public bool RearCoupled;
             public Vector3D RearPosition;
+            public bool HasLeftDoors;
+            public bool LeftDoorsOpen;
+            public bool HasRightDoors;
+            public bool RightDoorsOpen;
+            public bool OrientationAvailable;
+            public bool IsReversed;
             public double LastSeen;
         }
 
+        /// <summary>
+        /// Defines a coupling point on a node.
+        /// </summary>
+        /// <remarks>Contains the node, coupling orientation, and position.</remarks>
         private sealed class CouplerEndpoint
         {
             public NodeReport Node;
@@ -74,6 +87,10 @@ namespace IngameScript
             public Vector3D Position;
         }
 
+        /// <summary>
+        /// Represents an edge between two train grid identifiers.
+        /// </summary>
+        /// <remarks>Contains the first and second grid identifiers, and a flag indicating if the edge is reversed.</remarks>
         private sealed class TrainEdge
         {
             public long FirstGrid;
@@ -104,8 +121,8 @@ namespace IngameScript
             if (rearCouplers.Count > 0)
                 _rearCoupler = rearCouplers[0];
 
-            ValidateBlockCount("left lateral doors", _leftDoors.Count, 1, -1);
-            ValidateBlockCount("right lateral doors", _rightDoors.Count, 1, -1);
+            ValidateBlockCount("left lateral doors", _leftDoors.Count, 0, -1);
+            ValidateBlockCount("right lateral doors", _rightDoors.Count, 0, -1);
             ValidateBlockCount("front doors", _frontDoors.Count, 0, 1);
             ValidateBlockCount("rear doors", _rearDoors.Count, 0, 1);
             ValidateBlockCount("front couplers", frontCouplers.Count, 0, 1);
@@ -274,10 +291,16 @@ namespace IngameScript
             bool isLocomotive;
             bool frontCoupled;
             bool rearCoupled;
+            bool hasLeftDoors = false;
+            bool leftDoorsOpen = false;
+            bool hasRightDoors = false;
+            bool rightDoorsOpen = false;
+            bool orientationAvailable = false;
+            bool isReversed = false;
             Vector3D frontPosition;
             Vector3D rearPosition;
 
-            if (values.Length != 8 ||
+            if ((values.Length != 8 && values.Length != 14) ||
                 !long.TryParse(values[1], out programId) ||
                 !long.TryParse(values[2], out gridId) ||
                 !TryParseFlag(values[3], out isLocomotive) ||
@@ -285,6 +308,13 @@ namespace IngameScript
                 !TryParseVector(values[5], out frontPosition) ||
                 !TryParseFlag(values[6], out rearCoupled) ||
                 !TryParseVector(values[7], out rearPosition) ||
+                (values.Length == 14 &&
+                    (!TryParseFlag(values[8], out hasLeftDoors) ||
+                     !TryParseFlag(values[9], out leftDoorsOpen) ||
+                     !TryParseFlag(values[10], out hasRightDoors) ||
+                     !TryParseFlag(values[11], out rightDoorsOpen) ||
+                     !TryParseFlag(values[12], out orientationAvailable) ||
+                     !TryParseFlag(values[13], out isReversed))) ||
                 programId != sourceId)
                 return;
 
@@ -296,6 +326,12 @@ namespace IngameScript
             node.FrontPosition = frontPosition;
             node.RearCoupled = rearCoupled;
             node.RearPosition = rearPosition;
+            node.HasLeftDoors = hasLeftDoors;
+            node.LeftDoorsOpen = leftDoorsOpen;
+            node.HasRightDoors = hasRightDoors;
+            node.RightDoorsOpen = rightDoorsOpen;
+            node.OrientationAvailable = orientationAvailable;
+            node.IsReversed = isReversed;
             node.LastSeen = _elapsedSeconds;
             _nodesByGrid[gridId] = node;
         }
@@ -444,7 +480,13 @@ namespace IngameScript
                 (local.FrontCoupled ? "1" : "0") + "|" +
                 FormatVector(local.FrontPosition, local.FrontCoupled) + "|" +
                 (local.RearCoupled ? "1" : "0") + "|" +
-                FormatVector(local.RearPosition, local.RearCoupled);
+                FormatVector(local.RearPosition, local.RearCoupled) + "|" +
+                (local.HasLeftDoors ? "1" : "0") + "|" +
+                (local.LeftDoorsOpen ? "1" : "0") + "|" +
+                (local.HasRightDoors ? "1" : "0") + "|" +
+                (local.RightDoorsOpen ? "1" : "0") + "|" +
+                (local.OrientationAvailable ? "1" : "0") + "|" +
+                (local.IsReversed ? "1" : "0");
 
             IGC.SendBroadcastMessage(IGCChannel, payload, TransmissionDistance.ConnectedConstructs);
         }
@@ -463,6 +505,12 @@ namespace IngameScript
             node.FrontPosition = node.FrontCoupled ? _frontCoupler.GetPosition() : Vector3D.Zero;
             node.RearCoupled = IsCoupled(_rearCoupler);
             node.RearPosition = node.RearCoupled ? _rearCoupler.GetPosition() : Vector3D.Zero;
+            node.HasLeftDoors = _leftDoors.Count > 0;
+            node.LeftDoorsOpen = AreDoorsOpen(_leftDoors);
+            node.HasRightDoors = _rightDoors.Count > 0;
+            node.RightDoorsOpen = AreDoorsOpen(_rightDoors);
+            node.OrientationAvailable = _orientationAvailable && !_topologyError;
+            node.IsReversed = _isReversed;
             node.LastSeen = _elapsedSeconds;
             return node;
         }
@@ -728,13 +776,16 @@ namespace IngameScript
             DisableDoors(_leftDoors);
             DisableDoors(_rightDoors);
 
-            bool frontActive = _orientationAvailable &&
-                !_topologyError &&
+            bool activeController = _isLocomotive &&
+                _activeControllerId == Me.EntityId &&
+                _activeDirection != 0;
+            bool directionAvailable = activeController ||
+                (_orientationAvailable && !_topologyError);
+            bool frontActive = directionAvailable &&
                 _activeDirection != 0 &&
-                ((_activeDirection == 1) ^ _isReversed);
+                ((_activeDirection == 1) ^ (!activeController && _isReversed));
             UpdateLights(_frontLights, _frontCoupler, frontActive);
-            UpdateLights(_rearLights, _rearCoupler, _orientationAvailable &&
-                !_topologyError &&
+            UpdateLights(_rearLights, _rearCoupler, directionAvailable &&
                 _activeDirection != 0 &&
                 !frontActive);
         }
@@ -846,8 +897,9 @@ namespace IngameScript
 
             if (toggle)
             {
-                open = !AreDoorsOpen(firstDoorGroup) ||
-                    (secondDoorGroup != null && !AreDoorsOpen(secondDoorGroup));
+                NodeReport local = CreateLocalReport();
+                _nodesByGrid[local.GridId] = local;
+                open = !AreTrainDoorGroupsOpen(parts[1]);
                 close = !open;
                 toggle = false;
             }
@@ -863,6 +915,50 @@ namespace IngameScript
                     TransmissionDistance.ConnectedConstructs);
             Report("Executed door command: " + (open ? "open" : "close") + " " + parts[1] + ".");
             return true;
+        }
+
+        /// <summary>
+        /// Checks the reported door state across the train for a requested side or all doors.
+        /// </summary>
+        /// <param name="side">The train-relative side, or all.</param>
+        /// <returns>True when at least one matching door group exists and every such group is open.</returns>
+        private bool AreTrainDoorGroupsOpen(string side)
+        {
+            bool hasDoors = false;
+            foreach (KeyValuePair<long, NodeReport> item in _nodesByGrid)
+            {
+                NodeReport node = item.Value;
+                if (side == "all")
+                {
+                    if (node.HasLeftDoors)
+                    {
+                        hasDoors = true;
+                        if (!node.LeftDoorsOpen)
+                            return false;
+                    }
+                    if (node.HasRightDoors)
+                    {
+                        hasDoors = true;
+                        if (!node.RightDoorsOpen)
+                            return false;
+                    }
+                    continue;
+                }
+
+                bool directionIsRear = _activeDirection == -1 && _activeControllerId != 0;
+                bool reversed = node.OrientationAvailable && (node.IsReversed ^ directionIsRear);
+                bool useRightDoors = (side == "left") == reversed;
+                bool hasSideDoors = useRightDoors ? node.HasRightDoors : node.HasLeftDoors;
+                if (!hasSideDoors)
+                    continue;
+
+                hasDoors = true;
+                bool sideDoorsOpen = useRightDoors ? node.RightDoorsOpen : node.LeftDoorsOpen;
+                if (!sideDoorsOpen)
+                    return false;
+            }
+
+            return hasDoors;
         }
 
         /// <summary>

@@ -81,6 +81,10 @@ namespace IngameScript
             EndCommonRun();
         }
 
+        /// <summary>
+        /// Handle locomotive-specific commands, including direction selection and top connector control.
+        /// </summary>
+        /// <param name="argument">The command argument to process.</param>
         private void HandleLocomotiveCommand(string argument)
         {
             string command = argument.Trim(); 
