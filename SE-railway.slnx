@@ -6,13 +6,15 @@
         <Project Path="Train/WagonMasterV2/WagonMasterV2.csproj">
             <Platform Project="x64" />
         </Project>
-        <Project Path="Train/Shared/Shared.shproj"/>
+        <Project Path="Train/Shared/Shared.shproj" />
     </Folder>
-    <Project Path="signal/Signal.csproj">
-        <Platform Project="x64" />
-    </Project>
-    <Project Path="SignalServer/SignalServer.csproj">
-        <Platform Project="x64" />
-    </Project>
-    <Project Path="Shared/Shared.shproj" />
+    <Folder Name="/Signal/">
+        <Project Path="Signal/Signal/Signal.csproj">
+            <Platform Project="x64" />
+        </Project>
+        <Project Path="Signal/Server/Server.csproj">
+            <Platform Project="x64" />
+        </Project>
+        <Project Path="Signal/Shared/Shared.shproj" />
+    </Folder>
 </Solution>
