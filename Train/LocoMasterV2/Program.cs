@@ -36,12 +36,13 @@ namespace IngameScript
             if (_fatal)
                 return;
 
-            FindTaggedBlocks("(train connector) (top)", _connectors);
-            FindTaggedBlocks("(train wheel) (loco)", _wheels);
-            FindTaggedBlocks("(train control) (front) (auto)", _frontAutoControllers);
-            FindTaggedBlocks("(train control) (front) (manual)", _frontManualControllers);
-            FindTaggedBlocks("(train control) (rear) (auto)", _rearAutoControllers);
-            FindTaggedBlocks("(train control) (rear) (manual)", _rearManualControllers);
+            FindTaggedBlocks(_connectors,             BlockTags.TrainConnector, BlockTags.Top);
+            FindTaggedBlocks(_wheels,                 BlockTags.TrainWheel,     BlockTags.Loco);
+            FindTaggedBlocks(_frontAutoControllers,   BlockTags.TrainControl,   BlockTags.Front, BlockTags.Auto);
+            FindTaggedBlocks(_frontManualControllers, BlockTags.TrainControl,   BlockTags.Front, BlockTags.Manual);
+            FindTaggedBlocks(_rearAutoControllers,    BlockTags.TrainControl,   BlockTags.Rear,  BlockTags.Auto);
+            FindTaggedBlocks(_rearManualControllers,  BlockTags.TrainControl,   BlockTags.Rear,  BlockTags.Manual);
+
             GridTerminalSystem.GetBlocksOfType(_batteries, block => block.CubeGrid == Me.CubeGrid);
             GridTerminalSystem.GetBlocksOfType(_gasTanks, block => block.CubeGrid == Me.CubeGrid);
 

@@ -105,28 +105,21 @@ namespace IngameScript
         private void InitializeCommon(bool isLocomotive)
         {
             _isLocomotive = isLocomotive;
-            FindTaggedBlocks("(train door) (left)", _leftDoors);
-            FindTaggedBlocks("(train door) (right)", _rightDoors);
-            FindTaggedBlocks("(train door) (front)", _frontDoors);
-            FindTaggedBlocks("(train door) (rear)", _rearDoors);
-            FindTaggedBlocks("(train light) (front)", _frontLights);
-            FindTaggedBlocks("(train light) (rear)", _rearLights);
+            FindTaggedBlocks(_leftDoors,    BlockTags.TrainDoor,  BlockTags.Left);
+            FindTaggedBlocks(_rightDoors,   BlockTags.TrainDoor,  BlockTags.Right);
+            FindTaggedBlocks(_frontDoors,   BlockTags.TrainDoor,  BlockTags.Front);
+            FindTaggedBlocks(_rearDoors,    BlockTags.TrainDoor,  BlockTags.Rear);
 
-            List<IMyTerminalBlock> frontCouplers = new List<IMyTerminalBlock>();
-            List<IMyTerminalBlock> rearCouplers = new List<IMyTerminalBlock>();
-            FindTaggedBlocks("(train coupler) (front)", frontCouplers);
-            FindTaggedBlocks("(train coupler) (rear)", rearCouplers);
-            if (frontCouplers.Count > 0)
-                _frontCoupler = frontCouplers[0];
-            if (rearCouplers.Count > 0)
-                _rearCoupler = rearCouplers[0];
+            FindTaggedBlocks(_frontLights,  BlockTags.TrainLight, BlockTags.Front);
+            FindTaggedBlocks(_rearLights,   BlockTags.TrainLight, BlockTags.Rear);
+
+            _frontCoupler = FindTaggedBlock<IMyTerminalBlock>(BlockTags.TrainCoupler, BlockTags.Front);
+            _rearCoupler =  FindTaggedBlock<IMyTerminalBlock>(BlockTags.TrainCoupler, BlockTags.Rear);
 
             ValidateBlockCount("left lateral doors", _leftDoors.Count, 0, -1);
             ValidateBlockCount("right lateral doors", _rightDoors.Count, 0, -1);
             ValidateBlockCount("front doors", _frontDoors.Count, 0, 1);
             ValidateBlockCount("rear doors", _rearDoors.Count, 0, 1);
-            ValidateBlockCount("front couplers", frontCouplers.Count, 0, 1);
-            ValidateBlockCount("rear couplers", rearCouplers.Count, 0, 1);
             if (_fatal)
             {
                 StopForConfigurationError();
@@ -141,17 +134,66 @@ namespace IngameScript
         }
 
         /// <summary>
-        /// Finds blocks with the given name tag on the programmable block's physical grid.
+        /// Finds blocks with all given tags in their custom name and adds them to the provided list.
         /// </summary>
         /// <typeparam name="T">The terminal-block interface to search for.</typeparam>
-        /// <param name="tag">The case-insensitive substring that identifies the blocks.</param>
+        /// <param name="tag">The list of tags to match in the block name.</param>
         /// <param name="blocks">The list to populate with matching blocks.</param>
-        private void FindTaggedBlocks<T>(string tag, List<T> blocks)
+        private void FindTaggedBlocks<T>(List<T> blocks, params string[] tags)
             where T : class, IMyTerminalBlock
         {
-            GridTerminalSystem.GetBlocksOfType(blocks, block =>
-                block.CubeGrid == Me.CubeGrid &&
-                block.CustomName.IndexOf(tag, StringComparison.OrdinalIgnoreCase) >= 0);
+            GridTerminalSystem.GetBlocksOfType(blocks, 
+                block => IsSameGrid(block) && HasAllTags(block, tags));
+        }
+
+        private T FindTaggedBlock<T>(params string[] tags)
+            where T : class, IMyTerminalBlock
+        {
+            List<T> canditates = new List<T>();
+            FindTaggedBlocks(canditates, tags);
+            if (canditates.Count > 0)
+            {
+               return canditates[0];
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// Determines whether the specified block is on the same grid.
+        /// </summary>
+        /// <param name="block">The block to compare with the current block's grid.</param>
+        /// <returns>true if the specified block is on the same grid; otherwise, false.</returns>
+        private bool IsSameGrid(IMyTerminalBlock block)
+        {
+            return block.CubeGrid == Me.CubeGrid;
+        }
+
+        /// <summary>
+        /// Determines whether a terminal block has all the specified tags.
+        /// </summary>
+        /// <param name="block">The terminal block to check.</param>
+        /// <param name="tags">The list of tags to check for.</param>
+        /// <returns>true if the block has all the specified tags; otherwise, false.</returns>
+        private bool HasAllTags(IMyTerminalBlock block, params string[] tags)
+        {
+            foreach (string tag in tags)
+            {
+                if (!HasTag(block, tag))
+                    return false;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// Determines whether a terminal block's custom name contains the specified tag.
+        /// </summary>
+        /// <param name="block">The terminal block whose custom name is examined.</param>
+        /// <param name="tag">The tag to search for.</param>
+        /// <returns><see langword="true"/> if the custom name contains the tag, ignoring case; otherwise, <see
+        /// langword="false"/>.</returns>
+        private bool HasTag(IMyTerminalBlock block, string tag)
+        {
+            return block.CustomName.IndexOf(tag, StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
         /// <summary>
