@@ -1,72 +1,95 @@
-﻿using Sandbox.Game.EntityComponents;
-using Sandbox.ModAPI.Ingame;
-using Sandbox.ModAPI.Interfaces;
-using SpaceEngineers.Game.ModAPI.Ingame;
-using System;
-using System.Collections;
+﻿using System;
 using System.Collections.Generic;
-using System.Collections.Immutable;
-using System.Linq;
-using System.Text;
-using VRage;
-using VRage.Collections;
-using VRage.Game;
-using VRage.Game.Components;
-using VRage.Game.GUI.TextPanel;
+using Sandbox.ModAPI.Ingame;
 using VRage.Game.ModAPI.Ingame;
-using VRage.Game.ModAPI.Ingame.Utilities;
-using VRage.Game.ObjectBuilders.Definitions;
-using VRageMath;
 
 namespace IngameScript
 {
-    public partial class Program : MyGridProgram
+    public sealed class Program : MyGridProgram
     {
-        // This file contains your actual script.
-        //
-        // You can either keep all your code here, or you can create separate
-        // code files to make your program easier to navigate while coding.
-        //
-        // Go to:
-        // https://github.com/malware-dev/MDK-SE/wiki/Quick-Introduction-to-Space-Engineers-Ingame-Scripts
-        //
-        // to learn more about ingame scripts.
+        private const string SensorName = "Capteur";
+        private readonly HashSet<long> _detectedEntityIds = new HashSet<long>();
+        private readonly HashSet<long> _entitiesDetectedLastScan = new HashSet<long>();
+        private readonly List<MyDetectedEntityInfo> _detectedEntities = new List<MyDetectedEntityInfo>();
 
         public Program()
         {
-            // The constructor, called only once every session and
-            // always before any other method is called. Use it to
-            // initialize your script. 
-            //     
-            // The constructor is optional and can be removed if not
-            // needed.
-            // 
-            // It's recommended to set Runtime.UpdateFrequency 
-            // here, which will allow your script to run itself without a 
-            // timer block.
-        }
-
-        public void Save()
-        {
-            // Called when the program needs to save its state. Use
-            // this method to save your state to the Storage field
-            // or some other means. 
-            // 
-            // This method is optional and can be removed if not
-            // needed.
+            LoadEntityIds();
+            Runtime.UpdateFrequency = UpdateFrequency.Update100;
         }
 
         public void Main(string argument, UpdateType updateSource)
         {
-            // The main entry point of the script, invoked every time
-            // one of the programmable block's Run actions are invoked,
-            // or the script updates itself. The updateSource argument
-            // describes where the update came from. Be aware that the
-            // updateSource is a  bitfield  and might contain more than 
-            // one update type.
-            // 
-            // The method itself is required, but the arguments above
-            // can be removed if not needed.
+            if (string.Equals(argument.Trim(), "reset", StringComparison.OrdinalIgnoreCase))
+            {
+                _detectedEntityIds.Clear();
+                _entitiesDetectedLastScan.Clear();
+                SaveEntityIds();
+                EchoEntityIds();
+                return;
+            }
+
+            IMySensorBlock sensor = GridTerminalSystem.GetBlockWithName(SensorName) as IMySensorBlock;
+            if (sensor == null)
+            {
+                Echo("ERREUR: capteur \"" + SensorName + "\" introuvable.");
+                EchoEntityIds();
+                return;
+            }
+
+            _detectedEntities.Clear();
+            sensor.DetectedEntities(_detectedEntities);
+
+            bool hasChangedEntity = false;
+            HashSet<long> entitiesDetectedThisScan = new HashSet<long>();
+            foreach (MyDetectedEntityInfo entity in _detectedEntities)
+            {
+                if (!entitiesDetectedThisScan.Add(entity.EntityId))
+                    continue;
+
+                if (_entitiesDetectedLastScan.Contains(entity.EntityId))
+                    continue;
+
+                if (!_detectedEntityIds.Remove(entity.EntityId))
+                    _detectedEntityIds.Add(entity.EntityId);
+
+                hasChangedEntity = true;
+            }
+
+            _entitiesDetectedLastScan.Clear();
+            foreach (long entityId in entitiesDetectedThisScan)
+                _entitiesDetectedLastScan.Add(entityId);
+
+            if (hasChangedEntity)
+                SaveEntityIds();
+
+            EchoEntityIds();
+        }
+
+        private void LoadEntityIds()
+        {
+            if (string.IsNullOrWhiteSpace(Storage))
+                return;
+
+            string[] lines = Storage.Split('\n');
+            foreach (string line in lines)
+            {
+                long entityId;
+                if (long.TryParse(line.Trim(), out entityId))
+                    _detectedEntityIds.Add(entityId);
+            }
+        }
+
+        private void SaveEntityIds()
+        {
+            Storage = string.Join("\n", _detectedEntityIds);
+        }
+
+        private void EchoEntityIds()
+        {
+            Echo("Entites detectees (" + _detectedEntityIds.Count + "):");
+            foreach (long entityId in _detectedEntityIds)
+                Echo(entityId.ToString());
         }
     }
 }
