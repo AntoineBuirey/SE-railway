@@ -1,6 +1,6 @@
-# LocoMaster V2 & WagonMaster V2
+# Train programmable-block scripts
 
-LocoMasterV2 and WagonMasterV2 are Space Engineers programmable-block scripts for managing a locomotive grid, and for managing a wagon grid, respectively. The implementation is in `Program.cs`; Their folders are separate (`LocoMasterV2` and `WagonMasterV2`) but they share the same C# source conventions and are compatible with the project's C# 6 / programmable-block APIs. Common code is in the `Shared` project, which is referenced by both.
+LocoMasterV2 and LocoDisplay are Space Engineers programmable-block scripts for managing locomotive control and cab displays; PassengerWagonMaster and CargoWagonMaster manage passenger- and cargo-wagon grids. WagonMasterV2 remains available as a generic wagon script and is reported as a passenger wagon. The train scripts use the common C# 6 programmable-block code in the `Shared` project.
 
 ## Definitions of terms
 
@@ -39,6 +39,12 @@ IMyShipController | `(train control) (front) (manual)` | Optional manual control
 IMyShipController | `(train control) (rear) (auto)` | Optional automatic control for the locomotive's rear. | 0 or 1
 IMyShipController | `(train control) (rear) (manual)` | Optional manual control for the locomotive's rear. | 0 or 1
 
+### Only for LocoDisplay
+
+type | block name tag | usage | quantity
+--- | --- | --- | ---
+IMyProgrammableBlock | `(loco display) (front)` or `(loco display) (rear)` | Optional PB on the locomotive grid for the matching cab. Requires PB surfaces 0 and 1. | 0 or 1 per cab
+
 ## What it does
 
 Each script only controls blocks on the same physical grid as the programmable block (`Me.CubeGrid`).
@@ -71,7 +77,7 @@ Toggle door commands are resolved to `open` or `close` from the state of the iss
     - If a coupler is uncoupled, the associated light is turned on.
     - If a coupler is coupled, the associated light is turned off.
     - If the side of the light (front or rear) is set as the active direction, the lights are set to white and long range. Otherwise, the lights are set to red and short range.
-- Handle connected elements that may be reversed in the train. Two elements can be connected by their front or rear couplers. In that case, everything in the reversed element must be reversed, including the lights and the doors. The script will automatically detect if the element is reversed or not, and will reverse the lights and doors accordingly.
+- Handle connected elements that may be reversed in the train. Two elements can be connected by their front or rear couplers. In that case, everything in the reversed element must be reversed, including the lights and the doors. The script will automatically detect if the element is reversed or not, and will reverse the lights and doors accordingly. If the active locomotive's topology path is briefly unavailable, the last valid orientation is retained for up to three seconds; it is not reused after the active locomotive changes.
 
 
 ### Only for LocoMasterV2
@@ -96,6 +102,10 @@ Toggle door commands are resolved to `open` or `close` from the state of the iss
     - If a matching control block is configured, the active locomotive enables it as the main cockpit and enables thruster and wheel control. All other control blocks on that locomotive are disabled.
     - Only one side can be set as the active direction at a time. If the active direction is not set, the lights are set to red and short range on both sides.
     - If there are multiple locomotives on the train, the last one to set the active direction will control the train and set the lights on the whole train. The other locomotives may override the active direction, replacing the previous one. The active direction, control mode, and active locomotive are stored in each locomotive's programmable block storage so that they are preserved when the train is unloaded and reloaded. If the active locomotive is removed from the train, the active direction, mode, and locomotive are reset, and the lights are set to red and short range on both sides.
+- `LocoMasterV2` sends the active controller, direction, mode, door states, and ordered train composition to displays on its locomotive grid every ten ticks. Displays are optional and do not affect locomotive control.
+- Each `LocoDisplay` PB renders its cab on surface 0 and the train diagram on surface 1. Its `(front)` or `(rear)` tag selects the matching control-seat side, and it reads speed locally from the matching-side controller using the active control mode. The full-width display composition uses `L`, `P`, and `C`; current/next speed limits and distance show as unavailable until a source is connected.
+- Each locomotive exposes its current ordered train composition through `TrainComposition`, a `List<TrainUnitType>` containing `Locomotive`, `Passenger`, and `Cargo` entries. The list is rebuilt from the connected coupler topology as reports arrive; a change must remain stable for two seconds before it is displayed, preventing brief topology gaps during movement from removing units. Units are updated when attached or detached.
+- `PassengerWagonMaster` and `CargoWagonMaster` share the wagon behavior of `WagonMasterV2`; their beacon reports distinguish passenger and cargo units when locomotives build the composition list.
 
 
 ## Coding and display conventions

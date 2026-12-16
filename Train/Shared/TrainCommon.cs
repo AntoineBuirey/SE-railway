@@ -3,6 +3,7 @@ using Sandbox.ModAPI.Interfaces;
 using System;
 using System.Collections.Generic;
 using System.Text;
+using VRage.Game.GUI.TextPanel;
 using VRage.Game.ModAPI.Ingame;
 using VRageMath;
 
@@ -23,6 +24,8 @@ namespace IngameScript
         private const double LongLightRange = 10.0;
         private const double ControllerTimeout = 5.0;
         private const double TopologyReportTimeout = 6.0;
+        private const double CompositionStabilityTime = 2.0;
+        private const double OrientationStabilityTime = 3.0;
 
         private readonly List<IMyDoor> _leftDoors = new List<IMyDoor>();
         private readonly List<IMyDoor> _rightDoors = new List<IMyDoor>();
@@ -32,7 +35,14 @@ namespace IngameScript
         private readonly List<IMyLightingBlock> _rearLights = new List<IMyLightingBlock>();
         private readonly List<string> _queuedDoorCommands = new List<string>();
         private readonly Dictionary<long, NodeReport> _nodesByGrid = new Dictionary<long, NodeReport>();
+        private readonly List<TrainUnitType> _trainComposition = new List<TrainUnitType>();
+        private readonly List<TrainUnitType> _pendingTrainComposition = new List<TrainUnitType>();
         private readonly StringBuilder _reportBuffer = new StringBuilder();
+
+        public List<TrainUnitType> TrainComposition
+        {
+            get { return _trainComposition; }
+        }
 
         private IMyTerminalBlock _frontCoupler;
         private IMyTerminalBlock _rearCoupler;
@@ -41,10 +51,15 @@ namespace IngameScript
         private Action _saveProgramState = null;
         private Action<StringBuilder> _appendProgramDisplay = null;
         private bool _isLocomotive;
+        private TrainUnitType _unitType;
         private bool _fatal;
         private bool _topologyError;
         private bool _orientationAvailable;
         private bool _isReversed;
+        private bool _hasStableOrientation;
+        private bool _stableOrientationReversed;
+        private long _stableOrientationControllerId;
+        private double _lastStableOrientationTime;
         private bool _hasControllerHeartbeat;
         private long _activeControllerId;
         private int _activeDirection;
@@ -52,6 +67,7 @@ namespace IngameScript
         private long _directionRevision;
         private double _elapsedSeconds;
         private double _lastControllerHeartbeat;
+        private double _pendingCompositionSince;
         private double _nextBeaconTime;
         private double _nextDirectionHeartbeat;
 
@@ -63,10 +79,14 @@ namespace IngameScript
             public long ProgramId;
             public long GridId;
             public bool IsLocomotive;
+            public TrainUnitType UnitType;
             public bool FrontCoupled;
             public Vector3D FrontPosition;
+            public Vector3D FrontVelocity;
             public bool RearCoupled;
             public Vector3D RearPosition;
+            public Vector3D RearVelocity;
+            public long PositionTimestampTicks;
             public bool HasLeftDoors;
             public bool LeftDoorsOpen;
             public bool HasRightDoors;
@@ -95,16 +115,19 @@ namespace IngameScript
         {
             public long FirstGrid;
             public long SecondGrid;
+            public bool FirstIsFront;
+            public bool SecondIsFront;
             public bool Reversed;
         }
 
         /// <summary>
         /// Finds and validates shared blocks, loads locomotive state, and initializes inter-grid communication.
         /// </summary>
-        /// <param name="isLocomotive">Whether this script runs on a locomotive grid.</param>
-        private void InitializeCommon(bool isLocomotive)
+        /// <param name="unitType">The type of train unit managed by this script.</param>
+        private void InitializeCommon(TrainUnitType unitType)
         {
-            _isLocomotive = isLocomotive;
+            _unitType = unitType;
+            _isLocomotive = unitType == TrainUnitType.Locomotive;
             FindTaggedBlocks(_leftDoors,    BlockTags.TrainDoor,  BlockTags.Left);
             FindTaggedBlocks(_rightDoors,   BlockTags.TrainDoor,  BlockTags.Right);
             FindTaggedBlocks(_frontDoors,   BlockTags.TrainDoor,  BlockTags.Front);
@@ -129,7 +152,7 @@ namespace IngameScript
             _broadcastListener = IGC.RegisterBroadcastListener(IGCChannel);
             if (_loadProgramState != null)
                 _loadProgramState();
-            Runtime.UpdateFrequency = UpdateFrequency.Update100;
+            Runtime.UpdateFrequency = UpdateFrequency.Update10;
             EndCommonRun();
         }
 
@@ -280,7 +303,7 @@ namespace IngameScript
                     display.AppendLine();
                 display.Append(output);
             }
-            if (display.Length > 0)
+            if (display.Length > 0 && Me.GetSurface(0).ContentType != ContentType.SCRIPT)
                 Me.GetSurface(0).WriteText(display.ToString());
 
             _reportBuffer.Clear();
@@ -339,10 +362,12 @@ namespace IngameScript
             bool rightDoorsOpen = false;
             bool orientationAvailable = false;
             bool isReversed = false;
+            int unitTypeValue = 0;
+            long positionTimestampTicks = DateTime.UtcNow.Ticks;
             Vector3D frontPosition;
             Vector3D rearPosition;
 
-            if ((values.Length != 8 && values.Length != 14) ||
+            if ((values.Length != 8 && values.Length != 14 && values.Length != 15 && values.Length != 16) ||
                 !long.TryParse(values[1], out programId) ||
                 !long.TryParse(values[2], out gridId) ||
                 !TryParseFlag(values[3], out isLocomotive) ||
@@ -350,20 +375,33 @@ namespace IngameScript
                 !TryParseVector(values[5], out frontPosition) ||
                 !TryParseFlag(values[6], out rearCoupled) ||
                 !TryParseVector(values[7], out rearPosition) ||
-                (values.Length == 14 &&
+                ((values.Length == 14 || values.Length == 15 || values.Length == 16) &&
                     (!TryParseFlag(values[8], out hasLeftDoors) ||
                      !TryParseFlag(values[9], out leftDoorsOpen) ||
                      !TryParseFlag(values[10], out hasRightDoors) ||
                      !TryParseFlag(values[11], out rightDoorsOpen) ||
                      !TryParseFlag(values[12], out orientationAvailable) ||
                      !TryParseFlag(values[13], out isReversed))) ||
+                ((values.Length == 15 || values.Length == 16) &&
+                    (!int.TryParse(values[14], out unitTypeValue) ||
+                     unitTypeValue < (int)TrainUnitType.Locomotive ||
+                     unitTypeValue > (int)TrainUnitType.Cargo)) ||
+                (values.Length == 16 &&
+                    (!long.TryParse(values[15], out positionTimestampTicks) ||
+                     positionTimestampTicks <= 0)) ||
                 programId != sourceId)
+                return;
+
+            if (values.Length != 15 && values.Length != 16)
+                unitTypeValue = isLocomotive ? (int)TrainUnitType.Locomotive : (int)TrainUnitType.Passenger;
+            if (isLocomotive != (unitTypeValue == (int)TrainUnitType.Locomotive))
                 return;
 
             NodeReport node = new NodeReport();
             node.ProgramId = programId;
             node.GridId = gridId;
             node.IsLocomotive = isLocomotive;
+            node.UnitType = (TrainUnitType)unitTypeValue;
             node.FrontCoupled = frontCoupled;
             node.FrontPosition = frontPosition;
             node.RearCoupled = rearCoupled;
@@ -375,6 +413,19 @@ namespace IngameScript
             node.OrientationAvailable = orientationAvailable;
             node.IsReversed = isReversed;
             node.LastSeen = _elapsedSeconds;
+            node.PositionTimestampTicks = positionTimestampTicks;
+
+            NodeReport previous;
+            if (_nodesByGrid.TryGetValue(gridId, out previous) && previous.ProgramId == programId)
+            {
+                double sampleInterval = (positionTimestampTicks - previous.PositionTimestampTicks) /
+                    (double)TimeSpan.TicksPerSecond;
+                if (frontCoupled && previous.FrontCoupled && sampleInterval > 0)
+                    node.FrontVelocity = (frontPosition - previous.FrontPosition) / sampleInterval;
+                if (rearCoupled && previous.RearCoupled && sampleInterval > 0)
+                    node.RearVelocity = (rearPosition - previous.RearPosition) / sampleInterval;
+            }
+
             _nodesByGrid[gridId] = node;
         }
 
@@ -528,7 +579,9 @@ namespace IngameScript
                 (local.HasRightDoors ? "1" : "0") + "|" +
                 (local.RightDoorsOpen ? "1" : "0") + "|" +
                 (local.OrientationAvailable ? "1" : "0") + "|" +
-                (local.IsReversed ? "1" : "0");
+                (local.IsReversed ? "1" : "0") + "|" +
+                ((int)local.UnitType).ToString() + "|" +
+                local.PositionTimestampTicks.ToString();
 
             IGC.SendBroadcastMessage(IGCChannel, payload, TransmissionDistance.ConnectedConstructs);
         }
@@ -543,6 +596,7 @@ namespace IngameScript
             node.ProgramId = Me.EntityId;
             node.GridId = Me.CubeGrid.EntityId;
             node.IsLocomotive = _isLocomotive;
+            node.UnitType = _unitType;
             node.FrontCoupled = IsCoupled(_frontCoupler);
             node.FrontPosition = node.FrontCoupled ? _frontCoupler.GetPosition() : Vector3D.Zero;
             node.RearCoupled = IsCoupled(_rearCoupler);
@@ -554,6 +608,7 @@ namespace IngameScript
             node.OrientationAvailable = _orientationAvailable && !_topologyError;
             node.IsReversed = _isReversed;
             node.LastSeen = _elapsedSeconds;
+            node.PositionTimestampTicks = DateTime.UtcNow.Ticks;
             return node;
         }
 
@@ -601,6 +656,7 @@ namespace IngameScript
                 nodes.Add(local);
 
             List<CouplerEndpoint> endpoints = new List<CouplerEndpoint>();
+            long currentTimestampTicks = DateTime.UtcNow.Ticks;
             for (int i = 0; i < nodes.Count; i++)
             {
                 if (nodes[i].FrontCoupled)
@@ -608,7 +664,10 @@ namespace IngameScript
                     CouplerEndpoint endpoint = new CouplerEndpoint();
                     endpoint.Node = nodes[i];
                     endpoint.IsFront = true;
-                    endpoint.Position = nodes[i].FrontPosition;
+                    double positionAge = Math.Max(0,
+                        (currentTimestampTicks - nodes[i].PositionTimestampTicks) /
+                        (double)TimeSpan.TicksPerSecond);
+                    endpoint.Position = nodes[i].FrontPosition + nodes[i].FrontVelocity * positionAge;
                     endpoints.Add(endpoint);
                 }
                 if (nodes[i].RearCoupled)
@@ -616,7 +675,10 @@ namespace IngameScript
                     CouplerEndpoint endpoint = new CouplerEndpoint();
                     endpoint.Node = nodes[i];
                     endpoint.IsFront = false;
-                    endpoint.Position = nodes[i].RearPosition;
+                    double positionAge = Math.Max(0,
+                        (currentTimestampTicks - nodes[i].PositionTimestampTicks) /
+                        (double)TimeSpan.TicksPerSecond);
+                    endpoint.Position = nodes[i].RearPosition + nodes[i].RearVelocity * positionAge;
                     endpoints.Add(endpoint);
                 }
             }
@@ -672,6 +734,8 @@ namespace IngameScript
                 TrainEdge edge = new TrainEdge();
                 edge.FirstGrid = endpoints[i].Node.GridId;
                 edge.SecondGrid = endpoints[partner].Node.GridId;
+                edge.FirstIsFront = endpoints[i].IsFront;
+                edge.SecondIsFront = endpoints[partner].IsFront;
                 edge.Reversed = endpoints[i].IsFront == endpoints[partner].IsFront;
                 edges.Add(edge);
             }
@@ -715,16 +779,215 @@ namespace IngameScript
             bool rootValid = rootGridId != 0 &&
                 TraverseTopology(rootGridId, edges, rootOrientations);
             bool reversed = false;
-            _orientationAvailable = !invalidTopology &&
-                rootValid &&
+            bool currentOrientationAvailable = rootValid &&
                 rootOrientations.TryGetValue(Me.CubeGrid.EntityId, out reversed);
-            _isReversed = _orientationAvailable && reversed;
+            if (currentOrientationAvailable)
+            {
+                _orientationAvailable = true;
+                _isReversed = reversed;
+                _hasStableOrientation = true;
+                _stableOrientationReversed = reversed;
+                _stableOrientationControllerId = _activeControllerId;
+                _lastStableOrientationTime = _elapsedSeconds;
+            }
+            else if (_hasStableOrientation &&
+                _stableOrientationControllerId == _activeControllerId &&
+                _elapsedSeconds - _lastStableOrientationTime <= OrientationStabilityTime)
+            {
+                _orientationAvailable = true;
+                _isReversed = _stableOrientationReversed;
+            }
+            else
+            {
+                _orientationAvailable = false;
+                _isReversed = false;
+                _hasStableOrientation = false;
+            }
 
             if (invalidTopology && !_topologyError)
                 Report(topologyMessage);
             else if (!invalidTopology && _topologyError)
                 Report("Train coupler topology is consistent again.");
             _topologyError = invalidTopology;
+            UpdateTrainComposition(nodes, edges);
+        }
+
+        private void UpdateTrainComposition(List<NodeReport> nodes, List<TrainEdge> edges)
+        {
+            if (!_isLocomotive)
+                return;
+
+            Dictionary<long, NodeReport> nodesByGrid = new Dictionary<long, NodeReport>();
+            for (int i = 0; i < nodes.Count; i++)
+                nodesByGrid[nodes[i].GridId] = nodes[i];
+
+            long localGridId = Me.CubeGrid.EntityId;
+            HashSet<long> reachable = new HashSet<long>();
+            Queue<long> pending = new Queue<long>();
+            reachable.Add(localGridId);
+            pending.Enqueue(localGridId);
+            while (pending.Count > 0)
+            {
+                long currentGridId = pending.Dequeue();
+                for (int i = 0; i < edges.Count; i++)
+                {
+                    long neighborGridId = 0;
+                    if (edges[i].FirstGrid == currentGridId)
+                        neighborGridId = edges[i].SecondGrid;
+                    else if (edges[i].SecondGrid == currentGridId)
+                        neighborGridId = edges[i].FirstGrid;
+
+                    if (neighborGridId != 0 && reachable.Add(neighborGridId))
+                        pending.Enqueue(neighborGridId);
+                }
+            }
+
+            long startGridId = localGridId;
+            int startConnectionCount = CountConnections(startGridId, edges);
+            List<long> reachableGridIds = new List<long>(reachable);
+            reachableGridIds.Sort();
+            for (int i = 0; i < reachableGridIds.Count; i++)
+            {
+                int connectionCount = CountConnections(reachableGridIds[i], edges);
+                if (connectionCount <= 1 &&
+                    (startConnectionCount > 1 || reachableGridIds[i] < startGridId))
+                {
+                    startGridId = reachableGridIds[i];
+                    startConnectionCount = connectionCount;
+                }
+            }
+
+            bool startAtFront = false;
+            if (startConnectionCount == 1)
+                TryFindConnectedEndpoint(startGridId, edges, out startAtFront);
+            else if (startConnectionCount > 1)
+                startAtFront = true;
+
+            List<TrainUnitType> orderedComposition = new List<TrainUnitType>();
+            HashSet<long> visited = new HashSet<long>();
+            long currentGrid = startGridId;
+            bool hasPreviousGrid = false;
+            bool connectedAtFront = false;
+            while (visited.Add(currentGrid))
+            {
+                NodeReport node;
+                if (nodesByGrid.TryGetValue(currentGrid, out node))
+                    orderedComposition.Add(node.UnitType);
+
+                bool nextAtFront = hasPreviousGrid ? !connectedAtFront : startAtFront;
+                long nextGrid;
+                bool nextConnectedAtFront;
+                if (!TryFindNeighbor(currentGrid, nextAtFront, edges, out nextGrid, out nextConnectedAtFront) ||
+                    visited.Contains(nextGrid))
+                    break;
+
+                currentGrid = nextGrid;
+                connectedAtFront = nextConnectedAtFront;
+                hasPreviousGrid = true;
+            }
+
+            for (int i = 0; i < reachableGridIds.Count; i++)
+            {
+                long gridId = reachableGridIds[i];
+                NodeReport node;
+                if (visited.Add(gridId) && nodesByGrid.TryGetValue(gridId, out node))
+                    orderedComposition.Add(node.UnitType);
+            }
+
+            if (AreCompositionsEqual(orderedComposition, _trainComposition))
+            {
+                _pendingTrainComposition.Clear();
+                return;
+            }
+
+            if (!AreCompositionsEqual(orderedComposition, _pendingTrainComposition))
+            {
+                _pendingTrainComposition.Clear();
+                _pendingTrainComposition.AddRange(orderedComposition);
+                _pendingCompositionSince = _elapsedSeconds;
+                return;
+            }
+
+            if (_elapsedSeconds - _pendingCompositionSince < CompositionStabilityTime)
+                return;
+
+            _trainComposition.Clear();
+            _trainComposition.AddRange(_pendingTrainComposition);
+            _pendingTrainComposition.Clear();
+        }
+
+        private static bool AreCompositionsEqual(
+            List<TrainUnitType> first,
+            List<TrainUnitType> second)
+        {
+            if (first.Count != second.Count)
+                return false;
+
+            for (int i = 0; i < first.Count; i++)
+                if (first[i] != second[i])
+                    return false;
+
+            return true;
+        }
+
+        private static int CountConnections(long gridId, List<TrainEdge> edges)
+        {
+            int count = 0;
+            for (int i = 0; i < edges.Count; i++)
+                if (edges[i].FirstGrid == gridId || edges[i].SecondGrid == gridId)
+                    count++;
+            return count;
+        }
+
+        private static bool TryFindConnectedEndpoint(
+            long gridId,
+            List<TrainEdge> edges,
+            out bool isFront)
+        {
+            for (int i = 0; i < edges.Count; i++)
+            {
+                if (edges[i].FirstGrid == gridId)
+                {
+                    isFront = edges[i].FirstIsFront;
+                    return true;
+                }
+                if (edges[i].SecondGrid == gridId)
+                {
+                    isFront = edges[i].SecondIsFront;
+                    return true;
+                }
+            }
+
+            isFront = false;
+            return false;
+        }
+
+        private static bool TryFindNeighbor(
+            long gridId,
+            bool isFront,
+            List<TrainEdge> edges,
+            out long neighborGridId,
+            out bool neighborIsFront)
+        {
+            for (int i = 0; i < edges.Count; i++)
+            {
+                if (edges[i].FirstGrid == gridId && edges[i].FirstIsFront == isFront)
+                {
+                    neighborGridId = edges[i].SecondGrid;
+                    neighborIsFront = edges[i].SecondIsFront;
+                    return true;
+                }
+                if (edges[i].SecondGrid == gridId && edges[i].SecondIsFront == isFront)
+                {
+                    neighborGridId = edges[i].FirstGrid;
+                    neighborIsFront = edges[i].FirstIsFront;
+                    return true;
+                }
+            }
+
+            neighborGridId = 0;
+            neighborIsFront = false;
+            return false;
         }
 
         /// <summary>
@@ -821,8 +1084,7 @@ namespace IngameScript
             bool activeController = _isLocomotive &&
                 _activeControllerId == Me.EntityId &&
                 _activeDirection != 0;
-            bool directionAvailable = activeController ||
-                (_orientationAvailable && !_topologyError);
+            bool directionAvailable = activeController || _orientationAvailable;
             bool frontActive = directionAvailable &&
                 _activeDirection != 0 &&
                 ((_activeDirection == 1) ^ (!activeController && _isReversed));

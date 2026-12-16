@@ -1,17 +1,18 @@
-using Sandbox.ModAPI.Ingame;
-using VRage.Game.ModAPI.Ingame;
+﻿using Sandbox.ModAPI.Ingame;
 
 namespace IngameScript
 {
     public partial class Program : MyGridProgram
     {
+
         public Program()
         {
-            InitializeCommon(false);
+            InitializeCommon(TrainUnitType.Passenger);
         }
 
         public void Save()
         {
+
         }
 
         public void Main(string argument, UpdateType updateSource)
@@ -26,6 +27,7 @@ namespace IngameScript
 
             UpdateCommonOutputs();
             EndCommonRun();
+
         }
     }
 }

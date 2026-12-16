@@ -46,6 +46,10 @@ namespace IngameScript
         public const string Manual = "(manual)";
 
         /// <summary>
+        /// Tag used to identify locomotive display programmable blocks.
+        /// </summary>
+        public const string LocoDisplay = "(loco display)";
+        /// <summary>
         /// Tag used to identify locomotive blocks.
         /// </summary>
         public const string Loco = "(loco)";

@@ -4,12 +4,12 @@ using System.Text;
 using Sandbox.ModAPI.Ingame;
 using SpaceEngineers.Game.ModAPI.Ingame;
 using VRage.Game.ModAPI.Ingame;
-using VRage.Game.GUI.TextPanel;
 
 namespace IngameScript
 {
     public partial class Program : MyGridProgram
     {
+        private const double DisplayStateInterval = 10.0 / 60.0;
         private readonly List<IMyShipConnector> _connectors = new List<IMyShipConnector>();
         private readonly List<IMyMotorSuspension> _wheels = new List<IMyMotorSuspension>();
         private readonly List<IMyBatteryBlock> _batteries = new List<IMyBatteryBlock>();
@@ -21,18 +21,13 @@ namespace IngameScript
         private bool _disconnectPending;
         private bool _disconnectIssued;
         private double _disconnectRequestedAt;
+        private double _nextDisplayStateTime;
 
         public Program()
         {
-            IMyTextSurface displaySurface = Me.GetSurface(0);
-            displaySurface.ContentType = ContentType.TEXT_AND_IMAGE;
-            displaySurface.Font = "Monospace";
-            displaySurface.FontSize = 0.8f;
-            displaySurface.Alignment = TextAlignment.LEFT;
             _loadProgramState = LoadDirectionState;
             _saveProgramState = SaveDirectionState;
-            _appendProgramDisplay = AppendLocomotiveDisplay;
-            InitializeCommon(true);
+            InitializeCommon(TrainUnitType.Locomotive);
             if (_fatal)
                 return;
 
@@ -78,7 +73,12 @@ namespace IngameScript
             UpdateConnectorState();
             UpdateControlState();
             UpdateCommonOutputs();
-            Runtime.UpdateFrequency = _disconnectPending ? UpdateFrequency.Update1 : UpdateFrequency.Update100;
+            if (_elapsedSeconds >= _nextDisplayStateTime)
+            {
+                BroadcastDisplayState();
+                _nextDisplayStateTime = _elapsedSeconds + DisplayStateInterval;
+            }
+            Runtime.UpdateFrequency = _disconnectPending ? UpdateFrequency.Update1 : UpdateFrequency.Update10;
             EndCommonRun();
         }
 
@@ -186,6 +186,8 @@ namespace IngameScript
                 BroadcastDirectionState();
             }
             RefreshTopology();
+            BroadcastDisplayState();
+            _nextDisplayStateTime = _elapsedSeconds + DisplayStateInterval;
         }
 
         /// <summary>
@@ -268,52 +270,34 @@ namespace IngameScript
             });
         }
 
-        /// <summary>
-        /// Appends the locomotive status and lateral-door states to the programmable block display.
-        /// </summary>
-        /// <param name="display">The display text being composed by the shared output handler.</param>
-        private void AppendLocomotiveDisplay(StringBuilder display)
+        private void BroadcastDisplayState()
         {
-            bool active = _activeControllerId == Me.EntityId && _activeDirection != 0;
-            display.Append("LOCOMOTIVE: ");
-            display.AppendLine(active ? "ACTIVE" : "INACTIVE");
-            display.Append("DIRECTION: ");
-            display.AppendLine(active
-                ? (_activeDirection == 1 ? "FRONT" : "REAR") + " / " +
-                    (_activeControlMode == TrainControlMode.Auto ? "AUTO" :
-                        _activeControlMode == TrainControlMode.Manual ? "MANUAL" : "NO MODE")
-                : "NONE");
-
-            string leftStatus = "LEFT: " + GetDoorGroupStatus(_leftDoors);
-            string rightStatus = "RIGHT: " + GetDoorGroupStatus(_rightDoors);
-            display.Append(leftStatus.PadRight(18));
-            display.AppendLine(rightStatus);
-        }
-
-        /// <summary>
-        /// Summarizes the current state of a lateral door group.
-        /// </summary>
-        /// <param name="doors">The doors whose state is summarized.</param>
-        /// <returns>OPEN, CLOSED, MOVING, or MIXED according to their current statuses.</returns>
-        private static string GetDoorGroupStatus(List<IMyDoor> doors)
-        {
-            bool allOpen = doors.Count > 0;
-            bool allClosed = doors.Count > 0;
-            bool moving = false;
-
-            for (int i = 0; i < doors.Count; i++)
+            StringBuilder composition = new StringBuilder(TrainComposition.Count);
+            for (int i = 0; i < TrainComposition.Count; i++)
             {
-                DoorStatus status = doors[i].Status;
-                allOpen &= status == DoorStatus.Open;
-                allClosed &= status == DoorStatus.Closed;
-                moving |= status == DoorStatus.Opening || status == DoorStatus.Closing;
+                switch (TrainComposition[i])
+                {
+                    case TrainUnitType.Locomotive:
+                        composition.Append('L');
+                        break;
+                    case TrainUnitType.Passenger:
+                        composition.Append('P');
+                        break;
+                    case TrainUnitType.Cargo:
+                        composition.Append('C');
+                        break;
+                }
             }
 
-            if (allOpen)
-                return "OPEN";
-            if (allClosed)
-                return "CLOSED";
-            return moving ? "MOVING" : "MIXED";
+            string payload = "LD1|" +
+                Me.CubeGrid.EntityId.ToString() + "|" +
+                _activeControllerId.ToString() + "|" +
+                _activeDirection.ToString() + "|" +
+                ((int)_activeControlMode).ToString() + "|" +
+                (AreDoorsOpen(_leftDoors) ? "1" : "0") + "|" +
+                (AreDoorsOpen(_rightDoors) ? "1" : "0") + "|" +
+                composition.ToString();
+            IGC.SendBroadcastMessage(IGCChannel, payload, TransmissionDistance.ConnectedConstructs);
         }
 
         /// <summary>
